@@ -190,7 +190,8 @@ struct thread_pool::impl {
             m_cv.notify_one();
         }
 
-        // try to add a task to this worker, return false if the worker is busy
+        // try to add a task to this worker
+        // return false if the worker is busy
         bool try_add_task(worker_task task) {
             if (m_busy.test(std::memory_order_acquire)) {
                 return false;
@@ -206,9 +207,17 @@ struct thread_pool::impl {
             return true;
         }
 
+        // try to wake up worker so that it can steal work from the pending dynamic tasks
+        // return false if the worker is busy
         bool try_wake_up_if_idle() {
-            if (m_busy.test_and_set(std::memory_order_acquire)) {
+            if (m_busy.test(std::memory_order_acquire)) {
                 return false;
+            }
+            {
+                std::unique_lock lock(m_mutex);
+                if (m_busy.test_and_set(std::memory_order_acquire)) {
+                    return false;
+                }
             }
             m_cv.notify_one();
             return true;
